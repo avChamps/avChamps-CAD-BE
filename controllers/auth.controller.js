@@ -110,7 +110,11 @@ exports.login = async (req, res) => {
         token: token,
         fullName: user.FullName || user.FirstName || 'AVChamps User',
         emailId: user.EmailId,
-        id: user.Id
+        id: user.Id,
+        IsAdmin: user.IsAdmin,
+        isAdmin: user.IsAdmin === 1 || user.IsAdmin === '1' || user.IsAdmin === true,
+        IsAVProAdmin: user.IsAVProAdmin,
+        isAVProAdmin: user.IsAVProAdmin === 1 || user.IsAVProAdmin === '1' || user.IsAVProAdmin === true
       });
     });
   } catch (error) {
@@ -166,7 +170,7 @@ exports.verifyToken = (req, res) => {
     });
   }
 
-  const sql = 'SELECT Id, EmailId, FirstName, FullName, JwtToken FROM avchamps.ProfileTable WHERE JwtToken = ?';
+  const sql = 'SELECT Id, EmailId, FirstName, FullName, JwtToken, IsAdmin, IsAVProAdmin FROM avchamps.ProfileTable WHERE JwtToken = ?';
   pool.query(sql, [token.trim()], (err, results) => {
     if (err) {
       console.error('Error verifying token:', err);
@@ -189,7 +193,11 @@ exports.verifyToken = (req, res) => {
       user: {
         id: user.Id,
         emailId: user.EmailId,
-        fullName: user.FullName || user.FirstName || user.EmailId
+        fullName: user.FullName || user.FirstName || user.EmailId,
+        IsAdmin: user.IsAdmin,
+        isAdmin: user.IsAdmin === 1 || user.IsAdmin === '1' || user.IsAdmin === true,
+        IsAVProAdmin: user.IsAVProAdmin,
+        isAVProAdmin: user.IsAVProAdmin === 1 || user.IsAVProAdmin === '1' || user.IsAVProAdmin === true
       }
     });
   });
@@ -244,6 +252,26 @@ exports.getProfile = async (req, res) => {
     return proxyToAvchamps(`/getProfile?emailId=${encodeURIComponent(req.query.emailId || '')}`, req, res);
   }
 };
+
+// Auto-verify and add IsAVProAdmin column to avchamps.ProfileTable if needed
+const initProfileTableColumns = () => {
+  const alterSql = `
+    ALTER TABLE avchamps.ProfileTable 
+    ADD COLUMN IsAVProAdmin TINYINT(1) NOT NULL DEFAULT 0 AFTER IsAdmin
+  `;
+  pool.query(alterSql, (err) => {
+    if (err) {
+      if (err.errno === 1060 || err.code === 'ER_DUP_FIELDNAME') {
+        // Column already exists - expected
+      } else {
+        console.warn('[CAD-BE] Note checking ProfileTable IsAVProAdmin column:', err.message);
+      }
+    } else {
+      console.log('[CAD-BE] Column IsAVProAdmin ensured in avchamps.ProfileTable.');
+    }
+  });
+};
+initProfileTableColumns();
 
 // Auto-create cad_notifications table if needed
 const initNotificationTable = () => {

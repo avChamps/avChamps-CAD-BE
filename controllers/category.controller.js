@@ -42,7 +42,7 @@ initCategoriesTable();
 
 // GET /api/categories
 exports.getCategories = (req, res) => {
-  const sql = 'SELECT * FROM `cad_categories` WHERE `is_active` = 1 ORDER BY `name` ASC';
+  const sql = 'SELECT * FROM `cad_categories` ORDER BY `name` ASC';
   pool.query(sql, (err, rows) => {
     if (err) {
       console.warn('[CAD-BE] Error querying cad_categories, falling back to DISTINCT category from cad_equipment:', err.message);
@@ -87,7 +87,7 @@ exports.getCategories = (req, res) => {
 
 // POST /api/categories
 exports.createCategory = (req, res) => {
-  const { name } = req.body;
+  const { name, subCategory } = req.body;
   if (!name || !name.trim()) {
     return res.status(400).json({ success: false, message: 'Category name is required' });
   }
@@ -100,7 +100,8 @@ exports.createCategory = (req, res) => {
     return res.status(201).json({
       success: true,
       message: `Category "${cleanName}" created successfully`,
-      category: cleanName
+      category: cleanName,
+      subCategory: subCategory ? subCategory.trim() : null
     });
   });
 };

@@ -1,4 +1,5 @@
 const pool = require('../db');
+const emailService = require('../services/emailService');
 
 // Ensure cad_support_tickets table exists
 const initSupportTable = () => {
@@ -7,6 +8,8 @@ const initSupportTable = () => {
       id INT AUTO_INCREMENT PRIMARY KEY,
       user_email VARCHAR(255) NOT NULL,
       user_name VARCHAR(255),
+      ticket_type VARCHAR(50) DEFAULT 'Support',
+      priority VARCHAR(50) DEFAULT 'Normal',
       rating INT DEFAULT 5,
       category VARCHAR(100) DEFAULT 'General Feedback',
       message TEXT NOT NULL,
@@ -16,6 +19,7 @@ const initSupportTable = () => {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       INDEX idx_support_user (user_email),
       INDEX idx_support_status (status),
+      INDEX idx_support_type (ticket_type),
       INDEX idx_support_created (created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
   `;
@@ -24,6 +28,17 @@ const initSupportTable = () => {
       console.warn('[CAD-BE] Warning creating cad_support_tickets table:', err.message);
     } else {
       console.log('[CAD-BE] Table cad_support_tickets ready.');
+      // Auto-migrate new columns if missing
+      pool.query("SHOW COLUMNS FROM cad_support_tickets LIKE 'ticket_type'", (cErr, rows) => {
+        if (!cErr && rows && rows.length === 0) {
+          pool.query("ALTER TABLE cad_support_tickets ADD COLUMN ticket_type VARCHAR(50) DEFAULT 'Support'", () => {});
+        }
+      });
+      pool.query("SHOW COLUMNS FROM cad_support_tickets LIKE 'priority'", (pErr, pRows) => {
+        if (!pErr && pRows && pRows.length === 0) {
+          pool.query("ALTER TABLE cad_support_tickets ADD COLUMN priority VARCHAR(50) DEFAULT 'Normal'", () => {});
+        }
+      });
     }
   });
 };
@@ -38,6 +53,8 @@ exports.createTicket = (req, res) => {
       rating,
       category,
       message,
+      ticket_type,
+      priority,
       device_info
     } = req.body;
 
@@ -54,16 +71,28 @@ exports.createTicket = (req, res) => {
     const starRating = Math.max(1, Math.min(5, Number(rating) || 5));
     const ip = req.headers['x-forwarded-for'] || (req.socket && req.socket.remoteAddress) || req.ip || '127.0.0.1';
     const device = device_info || 'Web CAD Application';
+    
+    // Auto-classify type if not explicitly passed
+    let resolvedType = ticket_type;
+    if (!resolvedType) {
+      const lowerCat = cat.toLowerCase();
+      if (lowerCat.includes('feedback') || lowerCat.includes('feature') || lowerCat.includes('review') || lowerCat.includes('ui/ux')) {
+        resolvedType = 'Feedback';
+      } else {
+        resolvedType = 'Support';
+      }
+    }
+    const resolvedPriority = priority || 'Normal';
 
     const insertSql = `
       INSERT INTO cad_support_tickets 
-      (user_email, user_name, rating, category, message, status, ip_address, device_info, created_at)
-      VALUES (?, ?, ?, ?, ?, 'open', ?, ?, NOW())
+      (user_email, user_name, ticket_type, priority, rating, category, message, status, ip_address, device_info, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, NOW())
     `;
 
     pool.query(
       insertSql,
-      [email, name, starRating, cat, message.trim(), String(ip), device],
+      [email, name, resolvedType, resolvedPriority, starRating, cat, message.trim(), String(ip), device],
       (err, result) => {
         if (err) {
           console.error('[CAD-BE] Error inserting support ticket:', err);
@@ -75,7 +104,7 @@ exports.createTicket = (req, res) => {
         }
 
         const ticketId = result.insertId;
-        console.log(`[CAD-BE] Support ticket #${ticketId} created by ${email} (${cat}, ${starRating} stars)`);
+        console.log(`[CAD-BE] ${resolvedType} #${ticketId} created by ${email} (${cat}, ${resolvedPriority}, ${starRating} stars)`);
 
         // Auto-insert notification for user in cad_notifications
         const notifSql = `
@@ -96,6 +125,21 @@ exports.createTicket = (req, res) => {
             }
           }
         );
+
+        // Dispatch notification emails to user and AV Champs admin
+        try {
+          emailService.sendTicketCreatedNotification({
+            ticketId,
+            user_email: email,
+            user_name: name,
+            rating: starRating,
+            category: cat,
+            message: message.trim(),
+            device_info: device
+          });
+        } catch (emailErr) {
+          console.warn('[CAD-BE] Error triggering email notifications:', emailErr.message);
+        }
 
         return res.status(201).json({
           success: true,
@@ -127,9 +171,15 @@ exports.createTicket = (req, res) => {
 
 // 2. Get All Support Tickets for Admin with search, filter, and pagination
 exports.getAllTickets = (req, res) => {
-  const { search, rating, category, status, page, limit } = req.query;
+  const { search, rating, category, status, type, priority, page, limit } = req.query;
   let baseWhere = ' WHERE 1=1';
   const params = [];
+
+  if (type === 'feedback') {
+    baseWhere += " AND (ticket_type = 'Feedback' OR category LIKE '%Feedback%' OR category LIKE '%Feature%' OR category LIKE '%Review%' OR category LIKE '%UI/UX%')";
+  } else if (type === 'support') {
+    baseWhere += " AND (ticket_type = 'Support' OR ticket_type IS NULL OR (category NOT LIKE '%Feedback%' AND category NOT LIKE '%Feature%' AND category NOT LIKE '%Review%'))";
+  }
 
   if (rating && rating !== 'all') {
     baseWhere += ' AND rating = ?';
@@ -141,6 +191,11 @@ exports.getAllTickets = (req, res) => {
     params.push(category);
   }
 
+  if (priority && priority !== 'all') {
+    baseWhere += ' AND priority = ?';
+    params.push(priority);
+  }
+
   if (status && status !== 'all') {
     baseWhere += ' AND status = ?';
     params.push(status);
@@ -148,8 +203,8 @@ exports.getAllTickets = (req, res) => {
 
   if (search && search.trim()) {
     const s = `%${search.trim().toLowerCase()}%`;
-    baseWhere += ' AND (LOWER(user_email) LIKE ? OR LOWER(user_name) LIKE ? OR LOWER(message) LIKE ?)';
-    params.push(s, s, s);
+    baseWhere += ' AND (LOWER(user_email) LIKE ? OR LOWER(user_name) LIKE ? OR LOWER(message) LIKE ? OR id = ?)';
+    params.push(s, s, s, parseInt(search.trim()) || 0);
   }
 
   if (page) {
@@ -162,7 +217,10 @@ exports.getAllTickets = (req, res) => {
         COUNT(*) AS total,
         AVG(rating) AS avg_rating,
         SUM(CASE WHEN rating = 5 THEN 1 ELSE 0 END) AS five_star_count,
-        SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_count
+        SUM(CASE WHEN rating >= 4 THEN 1 ELSE 0 END) AS positive_count,
+        SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) AS open_count,
+        SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END) AS resolved_count,
+        SUM(CASE WHEN LOWER(category) LIKE '%quota%' OR LOWER(message) LIKE '%quota%' OR LOWER(message) LIKE '%storage%' THEN 1 ELSE 0 END) AS quota_count
       FROM cad_support_tickets
       ${baseWhere}
     `;
@@ -177,11 +235,14 @@ exports.getAllTickets = (req, res) => {
         total,
         avgRating: agg.avg_rating !== null && agg.avg_rating !== undefined ? Number(agg.avg_rating).toFixed(1) : '5.0',
         fiveStarCount: Number(agg.five_star_count) || 0,
-        openCount: Number(agg.open_count) || 0
+        positiveCount: Number(agg.positive_count) || 0,
+        openCount: Number(agg.open_count) || 0,
+        resolvedCount: Number(agg.resolved_count) || 0,
+        quotaCount: Number(agg.quota_count) || 0
       };
 
       const dataSql = `
-        SELECT id, user_email, user_name, rating, category, message, status, ip_address, device_info, created_at
+        SELECT id, user_email, user_name, ticket_type, priority, rating, category, message, status, ip_address, device_info, created_at
         FROM cad_support_tickets
         ${baseWhere}
         ORDER BY created_at DESC
@@ -209,7 +270,7 @@ exports.getAllTickets = (req, res) => {
   } else {
     const maxLimit = parseInt(limit) || 200;
     const selectSql = `
-      SELECT id, user_email, user_name, rating, category, message, status, ip_address, device_info, created_at
+      SELECT id, user_email, user_name, ticket_type, priority, rating, category, message, status, ip_address, device_info, created_at
       FROM cad_support_tickets
       ${baseWhere}
       ORDER BY created_at DESC
