@@ -92,8 +92,8 @@ exports.createCategory = (req, res) => {
     return res.status(400).json({ success: false, message: 'Category name is required' });
   }
   const cleanName = name.trim();
-  const sql = 'INSERT INTO `cad_categories` (`name`) VALUES (?) ON DUPLICATE KEY UPDATE `is_active` = 1';
-  pool.query(sql, [cleanName], (err, result) => {
+  const sql = 'INSERT INTO `cad_categories` (`name`) VALUES (?) ON DUPLICATE KEY UPDATE `name` = ?';
+  pool.query(sql, [cleanName, cleanName], (err, result) => {
     if (err) {
       return res.status(500).json({ success: false, message: 'Failed to create category', error: err.message });
     }
