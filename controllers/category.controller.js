@@ -54,6 +54,17 @@ const initCategoriesTable = () => {
 };
 initCategoriesTable();
 
+function parseSubCategories(raw) {
+  if (Array.isArray(raw)) return raw.filter(Boolean);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
 // GET /api/categories - List all categories (ORDER BY id DESC: Latest on TOP)
 exports.getCategories = (req, res) => {
   const sql = 'SELECT * FROM `cad_categories` WHERE `is_active` = 1 ORDER BY `id` DESC';
@@ -79,35 +90,70 @@ exports.getCategories = (req, res) => {
       });
     }
 
-    memoryCategories = [...rows];
-    const catNames = rows.map(r => r.name);
+    const mappedRows = rows.map(r => ({
+      ...r,
+      subs: parseSubCategories(r.sub_categories)
+    }));
+    memoryCategories = [...mappedRows];
+    const catNames = mappedRows.map(r => r.name);
     return res.json({
       success: true,
       count: catNames.length,
       categories: catNames,
-      data: rows
+      data: mappedRows
     });
   });
 };
 
-// POST /api/categories - Create/add new category (placed at TOP)
+// POST /api/categories - Create/add new category or subcategory (placed at TOP)
 exports.createCategory = (req, res) => {
   const { name, subCategory } = req.body;
   if (!name || !name.trim()) {
     return res.status(400).json({ success: false, message: 'Category name is required' });
   }
   const cleanName = name.trim();
-  const sql = 'INSERT INTO `cad_categories` (`name`) VALUES (?) ON DUPLICATE KEY UPDATE `name` = ?';
-  pool.query(sql, [cleanName, cleanName], (err, result) => {
-    if (err) {
-      console.warn('[CAD-BE] Notice: DB insert warning for category:', err.message);
+  const cleanSub = subCategory && typeof subCategory === 'string' ? subCategory.trim() : '';
+
+  const memIdx = memoryCategories.findIndex(c => c.name.toLowerCase() === cleanName.toLowerCase());
+  const existingMemSubs = memIdx > -1 ? parseSubCategories(memoryCategories[memIdx].subs || memoryCategories[memIdx].sub_categories) : [];
+  const mergedSubs = cleanSub
+    ? [cleanSub, ...existingMemSubs.filter(s => s.toLowerCase() !== cleanSub.toLowerCase())]
+    : existingMemSubs;
+
+  const newObj = {
+    id: memIdx > -1 ? memoryCategories[memIdx].id : Date.now(),
+    name: cleanName,
+    subs: mergedSubs,
+    sub_categories: mergedSubs,
+    is_active: 1,
+    created_at: new Date().toISOString()
+  };
+  if (memIdx > -1) memoryCategories.splice(memIdx, 1);
+  memoryCategories.unshift(newObj);
+
+  pool.query('SELECT `sub_categories` FROM `cad_categories` WHERE `name` = ? LIMIT 1', [cleanName], (selErr, selRows) => {
+    let dbSubs = mergedSubs;
+    if (!selErr && selRows && selRows.length > 0) {
+      const existingDbSubs = parseSubCategories(selRows[0].sub_categories);
+      dbSubs = cleanSub
+        ? [cleanSub, ...existingDbSubs.filter(s => s.toLowerCase() !== cleanSub.toLowerCase())]
+        : existingDbSubs;
+      newObj.subs = dbSubs;
+      newObj.sub_categories = dbSubs;
     }
-    return res.status(201).json({
-      success: true,
-      message: `Category "${cleanName}" created successfully`,
-      category: cleanName,
-      subCategory: subCategory ? subCategory.trim() : null,
-      data: newObj
+
+    const sql = 'INSERT INTO `cad_categories` (`name`, `sub_categories`, `is_active`) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `sub_categories` = VALUES(`sub_categories`), `is_active` = 1';
+    pool.query(sql, [cleanName, JSON.stringify(dbSubs)], (err) => {
+      if (err) {
+        console.warn('[CAD-BE] Notice: DB insert warning for category:', err.message);
+      }
+      return res.status(201).json({
+        success: true,
+        message: `Category "${cleanName}" created successfully`,
+        category: cleanName,
+        subCategory: cleanSub || null,
+        data: newObj
+      });
     });
   });
 };

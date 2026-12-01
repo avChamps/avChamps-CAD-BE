@@ -30,7 +30,7 @@ const EquipmentModel = {
   // Get all active equipment with optional search & category filter and pagination
   getAll: (filters = {}) => {
     return new Promise((resolve, reject) => {
-      let baseWhere = ' WHERE `is_active` = 1';
+      let baseWhere = ' WHERE COALESCE(`is_active`, 1) = 1';
       const params = [];
 
       if (filters.category && filters.category !== 'ALL' && filters.category !== 'all') {
@@ -79,7 +79,7 @@ const EquipmentModel = {
   // Get single equipment by ID
   getById: (id) => {
     return new Promise((resolve, reject) => {
-      const query = 'SELECT * FROM `cad_equipment` WHERE `id` = ? AND `is_active` = 1 LIMIT 1';
+      const query = 'SELECT * FROM `cad_equipment` WHERE `id` = ? AND COALESCE(`is_active`, 1) = 1 LIMIT 1';
       pool.query(query, [id], (err, rows) => {
         if (err) return reject(err);
         if (rows.length === 0) return resolve(null);
@@ -93,12 +93,12 @@ const EquipmentModel = {
     return new Promise((resolve, reject) => {
       const sql = `
         INSERT INTO \`cad_equipment\`
-        (\`id\`, \`mfg\`, \`model\`, \`name\`, \`category\`, \`sub_category\`, \`price\`, \`rack_units\`, \`power_watts\`, \`power_type\`, \`pins\`)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (\`id\`, \`mfg\`, \`model\`, \`name\`, \`category\`, \`sub_category\`, \`price\`, \`rack_units\`, \`power_watts\`, \`power_type\`, \`pins\`, \`is_active\`)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
         ON DUPLICATE KEY UPDATE
         \`mfg\`=VALUES(\`mfg\`), \`model\`=VALUES(\`model\`), \`name\`=VALUES(\`name\`), \`category\`=VALUES(\`category\`),
         \`sub_category\`=VALUES(\`sub_category\`), \`price\`=VALUES(\`price\`), \`rack_units\`=VALUES(\`rack_units\`),
-        \`power_watts\`=VALUES(\`power_watts\`), \`power_type\`=VALUES(\`power_type\`), \`pins\`=VALUES(\`pins\`)
+        \`power_watts\`=VALUES(\`power_watts\`), \`power_type\`=VALUES(\`power_type\`), \`pins\`=VALUES(\`pins\`), \`is_active\`=1
       `;
 
       const pinsJson = JSON.stringify(item.pins || []);
