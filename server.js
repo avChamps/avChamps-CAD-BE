@@ -4,6 +4,7 @@ const cors = require('cors');
 const pool = require('./db');
 const equipmentRoutes = require('./routes/equipment.routes');
 const categoryRoutes = require('./routes/category.routes');
+const protocolRoutes = require('./routes/protocol.routes');
 const authRoutes = require('./routes/auth.routes');
 const authController = require('./controllers/auth.controller');
 const downloadController = require('./controllers/download.controller');
@@ -56,6 +57,8 @@ app.get('/api/health', (req, res) => {
 // API Routes
 app.use('/api/equipment', equipmentRoutes);
 app.use('/api/categories', categoryRoutes);
+app.use('/api/protocols', protocolRoutes);
+app.use('/protocols', protocolRoutes);
 app.use('/api/auth', authRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/run-query', queryRoutes);

@@ -295,47 +295,7 @@ async function sendTicketCreatedNotification({ ticketId, user_email, user_name, 
     });
   }
 
-  // 2. Send review notification email to official AV Champs admin webmails (support@avchamps.com & hello@avchamps.com)
-  const adminSubject = `[AV CAD Review] New Support/Feedback Ticket #${ticketId} from ${user_name || 'User'} (${user_email || 'guest'})`;
-  const adminHtml = `
-    <div style="max-width: 650px; margin: 0 auto; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #ffffff; color: #1e293b; border-radius: 8px; border: 1px solid #e2e8f0; overflow: hidden;">
-      <div style="background: #0f172a; padding: 20px 24px; color: #ffffff;">
-        <h2 style="margin: 0; font-size: 18px; font-weight: 700;">AV CAD - New Support/Feedback Received (#${ticketId})</h2>
-        <p style="margin: 4px 0 0; font-size: 12px; color: #94a3b8;">Review submission details below and respond via Webmail</p>
-      </div>
-      <div style="padding: 24px;">
-        <table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 16px;">
-          <tr><td style="padding: 6px 0; color: #64748b; width: 140px;">User Name:</td><td style="font-weight: 600;">${user_name || 'Unknown'}</td></tr>
-          <tr><td style="padding: 6px 0; color: #64748b;">User Email:</td><td><a href="mailto:${user_email}" style="color: #0284c7; font-weight: 600;">${user_email}</a></td></tr>
-          <tr><td style="padding: 6px 0; color: #64748b;">Category:</td><td style="font-weight: 600; color: #0284c7;">${category}</td></tr>
-          <tr><td style="padding: 6px 0; color: #64748b;">Rating:</td><td>${rating || 5} Stars</td></tr>
-          <tr><td style="padding: 6px 0; color: #64748b;">Device / Browser:</td><td style="font-family: monospace; font-size: 11px;">${device_info || 'Web CAD'}</td></tr>
-          <tr><td style="padding: 6px 0; color: #64748b;">Submitted At:</td><td>${timeStr}</td></tr>
-        </table>
-        <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 16px;">
-          <h4 style="margin: 0 0 8px; font-size: 12px; text-transform: uppercase; color: #475569;">Inquiry / Review Message:</h4>
-          <div style="white-space: pre-wrap; font-size: 13px; line-height: 1.6; color: #0f172a;">${message}</div>
-        </div>
-        <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid #e2e8f0; font-size: 12px; color: #64748b;">
-          Reply directly to <a href="mailto:${user_email}" style="color: #0284c7;">${user_email}</a> or open the admin ticket inside the CAD Admin Portal.
-        </div>
-      </div>
-    </div>
-  `;
-
-  // Dispatch to primary (support@avchamps.com) and secondary (hello@avchamps.com) admin mailboxes
-  [ADMIN_EMAIL, SECONDARY_ADMIN_EMAIL].forEach(recipient => {
-    if (recipient && recipient.includes('@')) {
-      sendMail({
-        to: recipient,
-        subject: adminSubject,
-        html: adminHtml,
-        fromName: 'AV CAD System'
-      }).catch((err) => {
-        console.warn(`[CAD-BE] Admin review email dispatch warning for ${recipient}:`, err.message);
-      });
-    }
-  });
+  // Admin notification email disabled: emails are sent exclusively to the user.
 }
 
 module.exports = {
