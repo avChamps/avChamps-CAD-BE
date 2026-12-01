@@ -97,24 +97,8 @@ exports.createCategory = (req, res) => {
     return res.status(400).json({ success: false, message: 'Category name is required' });
   }
   const cleanName = name.trim();
-
-  const newObj = {
-    id: Date.now(),
-    name: cleanName,
-    sub_categories: subCategory ? [subCategory.trim()] : [],
-    is_active: 1,
-    created_at: new Date().toISOString()
-  };
-
-  // Prepend to memory cache so latest added record is at the TOP
-  const existingIdx = memoryCategories.findIndex(c => c.name.toLowerCase() === cleanName.toLowerCase());
-  if (existingIdx > -1) {
-    memoryCategories.splice(existingIdx, 1);
-  }
-  memoryCategories.unshift(newObj);
-
-  const sql = 'INSERT INTO `cad_categories` (`name`, `is_active`) VALUES (?, 1) ON DUPLICATE KEY UPDATE `is_active` = 1';
-  pool.query(sql, [cleanName], (err, result) => {
+  const sql = 'INSERT INTO `cad_categories` (`name`) VALUES (?) ON DUPLICATE KEY UPDATE `name` = ?';
+  pool.query(sql, [cleanName, cleanName], (err, result) => {
     if (err) {
       console.warn('[CAD-BE] Notice: DB insert warning for category:', err.message);
     }

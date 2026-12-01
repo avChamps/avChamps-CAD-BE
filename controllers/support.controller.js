@@ -176,9 +176,9 @@ exports.getAllTickets = (req, res) => {
   const params = [];
 
   if (type === 'feedback') {
-    baseWhere += " AND (ticket_type = 'Feedback' OR category LIKE '%Feedback%' OR category LIKE '%Feature%' OR category LIKE '%Review%' OR category LIKE '%UI/UX%')";
+    baseWhere += " AND (ticket_type = 'Feedback' OR (ticket_type IS NULL AND (category LIKE '%Feedback%' OR category LIKE '%Feature%' OR category LIKE '%Review%' OR category LIKE '%UI%')))";
   } else if (type === 'support') {
-    baseWhere += " AND (ticket_type = 'Support' OR ticket_type IS NULL OR (category NOT LIKE '%Feedback%' AND category NOT LIKE '%Feature%' AND category NOT LIKE '%Review%'))";
+    baseWhere += " AND (ticket_type = 'Support' OR (ticket_type IS NULL AND category NOT LIKE '%Feedback%' AND category NOT LIKE '%Feature%' AND category NOT LIKE '%Review%'))";
   }
 
   if (rating && rating !== 'all') {
